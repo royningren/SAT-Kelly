@@ -55,14 +55,25 @@
             text-underline-offset: 3px;
             text-decoration-color: currentColor;
         }
+        /* Unified KaTeX sizing: matches normal text size for inline fractions & math expressions */
         .katex {
-            font-size: 1.06em;
+            font-size: 1.04em;
+            line-height: 1.35;
+        }
+        .katex .mfrac {
+            margin: 0 0.08em;
         }
         .katex-display {
-            margin: 0.6em 0;
+            margin: 0.7em 0;
             overflow-x: auto;
             overflow-y: hidden;
             padding: 2px 0;
+        }
+        .bb-passage-math,
+        .q-stem, .mh-stem, .sr-stem,
+        .opt-label, .mh-opt-lbl, .sr-opt-lbl,
+        .explanation-text, .sr-explanation-text, #popup-explanation-content {
+            line-height: 1.95;
         }
     
         /* Digital SAT Bluebook Exam Aesthetics */
@@ -1837,8 +1848,30 @@
                 .replace(/&lt;\s*br\s*\/?\s*&gt;/gi, "<br />");
         }
 
+        // Unified KaTeX format configuration: ensures inline fractions (\frac, \tfrac), binomials,
+        // and radicals over fractions match normal text font size without editing individual JSON files.
+        const KATEX_FORMAT_CONFIG = {
+            inlineDisplayStyle: true,
+            normalizeTextStyleCommands: true
+        };
+
+        function normalizeKatexTexForDisplay(rawTex, displayMode = false) {
+            let tex = String(rawTex ?? "").trim();
+            if (!tex) return "";
+            if (KATEX_FORMAT_CONFIG.normalizeTextStyleCommands) {
+                tex = tex
+                    .replace(/(\\*)(?:\\tfrac)(?![a-zA-Z])/g, (m, bs) => (bs.length % 2 === 0 ? `${bs}\\dfrac` : m))
+                    .replace(/(\\*)(?:\\tbinom)(?![a-zA-Z])/g, (m, bs) => (bs.length % 2 === 0 ? `${bs}\\dbinom` : m))
+                    .replace(/(\\*)(?:\\textstyle)(?![a-zA-Z])/g, (m, bs) => (bs.length % 2 === 0 ? `${bs}\\displaystyle` : m));
+            }
+            if (!displayMode && KATEX_FORMAT_CONFIG.inlineDisplayStyle && !/^\\displaystyle\b/.test(tex)) {
+                tex = `\\displaystyle ${tex}`;
+            }
+            return tex;
+        }
+
         function renderKatexExpression(tex, displayMode = false) {
-            const cleanTex = String(tex ?? "").trim();
+            const cleanTex = normalizeKatexTexForDisplay(tex, displayMode);
             if (!cleanTex) return "";
             if (window.katex && typeof window.katex.renderToString === "function") {
                 try {
@@ -1852,7 +1885,7 @@
                     console.warn("KaTeX render failed:", cleanTex, err);
                 }
             }
-            return escapeInlineHtmlSafe(cleanTex);
+            return escapeInlineHtmlSafe(tex);
         }
 
         function latexToSpokenEnglish(tex) {
