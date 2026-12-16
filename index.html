@@ -55,7 +55,7 @@
             text-underline-offset: 3px;
             text-decoration-color: currentColor;
         }
-        /* Unified KaTeX sizing: matches normal text size for inline fractions & math expressions */
+        /* Unified KaTeX sizing: matches normal text size & prevents consecutive inline fractions from overlapping */
         .katex {
             font-size: 1.04em;
             line-height: 1.35;
@@ -63,19 +63,27 @@
         .katex .mfrac {
             margin: 0 0.08em;
         }
+        .katex.katex-inline-tall,
+        :not(.katex-display) > .katex:has(.mfrac),
+        :not(.katex-display) > .katex:has(.sqrt),
+        :not(.katex-display) > .katex:has(.mtable) {
+            display: inline-block;
+            vertical-align: baseline;
+            padding-top: 0.34em;
+            padding-bottom: 0.34em;
+        }
         .katex-display {
-            margin: 0.7em 0;
+            margin: 0.75em 0;
             overflow-x: auto;
             overflow-y: hidden;
-            padding: 2px 0;
+            padding: 4px 0;
         }
-        .bb-passage-math,
         .q-stem, .mh-stem, .sr-stem,
         .opt-label, .mh-opt-lbl, .sr-opt-lbl,
         .explanation-text, .sr-explanation-text, #popup-explanation-content {
-            line-height: 1.95;
+            line-height: 1.85;
         }
-    
+
         /* Digital SAT Bluebook Exam Aesthetics */
         .bluebook-dashed-rule {
             height: 3px;
@@ -96,7 +104,7 @@
         .bb-passage-math {
             font-family: "Inter", system-ui, -apple-system, sans-serif;
             font-size: 15px;
-            line-height: 1.75;
+            line-height: 1.85;
             color: #0f172a;
         }
         .bb-opt-eliminated {
@@ -1377,11 +1385,24 @@
         const DIFFICULTY_META = {
             easy: { label: "Easy", color: "bg-emerald-100 text-emerald-700" },
             medium: { label: "Medium", color: "bg-amber-100 text-amber-700" },
-            hard: { label: "Hard", color: "bg-rose-100 text-rose-700" }
+            hard: { label: "Hard", color: "bg-rose-100 text-rose-700" },
+            very_hard: { label: "Very Hard", color: "bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-300" }
         };
 
+        const DIFFICULTY_LEVEL_ORDER = ["easy", "medium", "hard", "very_hard"];
+
+        function normalizeDifficulty(rawVal, fallback = "medium") {
+            const cleaned = String(rawVal ?? "").trim().toLowerCase().replace(/[\s\-]+/g, "_");
+            if (!cleaned) return fallback;
+            if (["easy", "基础", "简单"].includes(cleaned)) return "easy";
+            if (["medium", "moderate", "中等"].includes(cleaned)) return "medium";
+            if (["hard", "difficult", "困难"].includes(cleaned)) return "hard";
+            if (["very_hard", "veryhard", "extremely_hard", "extreme", "hardest", "极难", "很难", "超难"].includes(cleaned)) return "very_hard";
+            return fallback;
+        }
+
         const STRATEGY_META = {
-            adaptive: { name: "Adaptive Difficulty", desc: "Adjusts Easy → Medium → Hard by streak" },
+            adaptive: { name: "Adaptive Difficulty", desc: "Adjusts Easy → Medium → Hard → Very Hard by streak" },
             weakest_first: { name: "Weakest Topic First", desc: "Prioritizes categories with lowest accuracy" },
             wrong_review: { name: "Missed Question Review", desc: "Focuses on previously missed items first" },
             sequential: { name: "Sequential Order", desc: "Progresses through the bank in order" },
@@ -1875,12 +1896,16 @@
             if (!cleanTex) return "";
             if (window.katex && typeof window.katex.renderToString === "function") {
                 try {
-                    return window.katex.renderToString(cleanTex, {
+                    let html = window.katex.renderToString(cleanTex, {
                         displayMode: Boolean(displayMode),
                         throwOnError: false,
                         strict: "ignore",
                         trust: false
                     });
+                    if (!displayMode && /(?:mfrac|sqrt|mtable)/.test(html)) {
+                        html = html.replace('<span class="katex">', '<span class="katex katex-inline-tall">');
+                    }
+                    return html;
                 } catch (err) {
                     console.warn("KaTeX render failed:", cleanTex, err);
                 }
@@ -2245,6 +2270,8 @@
                 .join("");
             return latexExpanded
                 .replace(/<\/?(?:u|i|em|b|strong|sup|sub|br)\s*\/?>/gi, " ")
+                .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+                .replace(/\*([A-Za-z][^*\n]*?)\*/g, "$1")
                 .replace(/Correct Answer:\s*([A-D])(?=\s|$|\.)/gi, "The correct answer is choice $1.")
                 .replace(/Correct Answer:\s*([^\n]+)/gi, "The correct answer is $1.")
                 .replace(/×/g, " times ")
@@ -2297,46 +2324,100 @@
             return null;
         }
 
+        async function resolveEffectiveTtsConfigAsync(subjectDef) {
+            const immediate = resolveEffectiveTtsConfig(subjectDef);
+            if (immediate && immediate.apiKey) return immediate;
+            if (!useCloudDb || !currentUser || !db) return null;
+
+            const appIdsToCheck = [
+                subjectDef?.appId,
+                SUBJECT_DEFINITIONS?.english?.appId,
+                SUBJECT_DEFINITIONS?.math?.appId
+            ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
+
+            for (const aid of appIdsToCheck) {
+                try {
+                    const snap = await getDoc(doc(db, "artifacts", aid, "public", "data", "tutor_settings", "tts_config"));
+                    if (snap.exists()) {
+                        const data = snap.data() || {};
+                        const cleanKey = String(data.apiKey || "").trim();
+                        if (cleanKey) {
+                            const merged = {
+                                ...DEFAULT_GCLOUD_TTS_CONFIG,
+                                ...data,
+                                apiKey: cleanKey
+                            };
+                            sharedCloudTtsConfigs[aid] = merged;
+                            if (subjectDef?.appId) sharedCloudTtsConfigs[subjectDef.appId] = merged;
+                            if (subjectDef?.lsKeys?.GCLOUD_TTS_CONFIG) {
+                                writeLS(subjectDef.lsKeys.GCLOUD_TTS_CONFIG, merged);
+                            }
+                            return merged;
+                        }
+                    }
+                } catch (err) {
+                    console.warn(`[${subjectDef?.key || aid}] Active cloud TTS config fetch failed:`, err);
+                }
+            }
+            return null;
+        }
+
         async function synthesizeEnglishAudioBase64(rawText, ttsCfg) {
             const apiKey = String(ttsCfg?.apiKey || "").trim();
             if (!apiKey) throw new Error("Google Cloud TTS API key is not configured");
-            const englishText = prepareSpeechText(rawText);
+            let englishText = prepareSpeechText(rawText);
             if (!englishText) throw new Error("Explanation text is empty");
-
-            const voiceName = ttsCfg.voiceName || DEFAULT_GCLOUD_TTS_CONFIG.voiceName;
-            const speakingRate = Number(ttsCfg.speakingRate) || 1;
-            const isChirp3 = /Chirp3-HD/i.test(voiceName);
-
-            const body = {
-                input: { text: englishText },
-                voice: {
-                    languageCode: "en-US",
-                    name: voiceName
-                },
-                audioConfig: {
-                    audioEncoding: "MP3",
-                    ...(isChirp3 ? {} : { speakingRate })
-                }
-            };
-
-            const res = await fetch(
-                `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
-                {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(body)
-                }
-            );
-            const data = await res.json();
-            if (!res.ok || !data.audioContent) {
-                throw new Error(data?.error?.message || `TTS HTTP ${res.status}`);
+            // 防止超长文本触发 Google Cloud TTS 5000 字节上限
+            if (englishText.length > 4400) {
+                englishText = englishText.slice(0, 4400).replace(/\s+\S*$/, "") + ".";
             }
-            return {
-                audioBase64: data.audioContent,
-                mimeType: "audio/mpeg",
-                voiceName,
-                englishText
-            };
+
+            const primaryVoice = ttsCfg.voiceName || DEFAULT_GCLOUD_TTS_CONFIG.voiceName;
+            const speakingRate = Number(ttsCfg.speakingRate) || 1;
+            const candidateVoices = [primaryVoice, "en-US-Neural2-F", "en-US-Wavenet-F"].filter(
+                (v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx
+            );
+
+            let lastErr = null;
+            for (const voiceName of candidateVoices) {
+                const isChirp3 = /Chirp3-HD/i.test(voiceName);
+                const body = {
+                    input: { text: englishText },
+                    voice: {
+                        languageCode: "en-US",
+                        name: voiceName
+                    },
+                    audioConfig: {
+                        audioEncoding: "MP3",
+                        ...(isChirp3 ? {} : { speakingRate })
+                    }
+                };
+
+                const res = await fetch(
+                    `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(body)
+                    }
+                );
+                const data = await res.json();
+                if (res.ok && data.audioContent) {
+                    return {
+                        audioBase64: data.audioContent,
+                        mimeType: "audio/mpeg",
+                        voiceName,
+                        englishText
+                    };
+                }
+                const msg = data?.error?.message || `TTS HTTP ${res.status}`;
+                lastErr = new Error(msg);
+                if (/API key not valid|API_KEY_INVALID|SERVICE_DISABLED|PERMISSION_DENIED/i.test(msg)) {
+                    throw lastErr;
+                }
+                console.warn(`TTS voice ${voiceName} failed (${msg}), retrying with fallback voice...`);
+            }
+            throw lastErr || new Error("Google Cloud TTS synthesis failed");
         }
 
         function cacheAudioRecordAndReturn(subjectDef, questionId, record, fallbackRawText) {
@@ -2425,11 +2506,17 @@
                         return cacheAudioRecordAndReturn(subjectDef, qId, existing, rawText);
                     }
 
-                    // 2. 数据库暂无语音 -> 立即调用 Google Cloud TTS 合成并存入数据库
-                    const ttsCfg = resolveEffectiveTtsConfig(subjectDef);
+                    // 2. 数据库暂无语音 -> 主动获取云端/本地 Google Cloud TTS 配置并立即合成
+                    const ttsCfg = await resolveEffectiveTtsConfigAsync(subjectDef);
                     if (ttsCfg && ttsCfg.apiKey) {
+                        let synth = null;
                         try {
-                            const synth = await synthesizeEnglishAudioBase64(rawText, ttsCfg);
+                            synth = await synthesizeEnglishAudioBase64(rawText, ttsCfg);
+                        } catch (err) {
+                            console.warn(`[${subjectDef.key}] Direct frontend TTS generation failed, trying backend task fallback:`, err);
+                        }
+
+                        if (synth && synth.audioBase64) {
                             const record = {
                                 questionId: qId,
                                 audioBase64: synth.audioBase64,
@@ -2440,34 +2527,49 @@
                                 updatedAt: Date.now()
                             };
 
+                            // 立即写入内存缓存与本地 IndexedDB，绝不因云端写入波动丢弃已合成的语音
+                            const cachedResult = cacheAudioRecordAndReturn(subjectDef, qId, record, rawText);
                             try {
                                 await idbPutAudio(subjectDef.audioIdbName, record);
                             } catch (err) {
                                 console.warn(`[${subjectDef.key}] IDB audio save failed:`, err);
                             }
 
-                            if (useCloudDb && currentUser) {
-                                await setDoc(
-                                    doc(db, "artifacts", subjectDef.appId, "public", "data", "sat_question_audio", qId),
-                                    record
-                                );
-                                await setDoc(
-                                    doc(db, "artifacts", subjectDef.appId, "public", "data", "sat_questions", qId),
-                                    { hasAudio: true },
-                                    { merge: true }
-                                );
-                            } else if (controllerInstance) {
+                            if (controllerInstance) {
                                 const idx = controllerInstance.state.questions.findIndex((item) => item.id === qId);
                                 if (idx >= 0) {
                                     controllerInstance.state.questions[idx].hasAudio = true;
-                                    writeLS(subjectDef.lsKeys.QUESTIONS, controllerInstance.state.questions);
+                                    if (!useCloudDb) {
+                                        writeLS(subjectDef.lsKeys.QUESTIONS, controllerInstance.state.questions);
+                                    }
                                 }
                             }
 
-                            return cacheAudioRecordAndReturn(subjectDef, qId, record, rawText);
-                        } catch (err) {
-                            console.warn(`[${subjectDef.key}] Direct frontend TTS generation failed, trying backend task fallback:`, err);
+                            if (useCloudDb && currentUser) {
+                                // Firestore 单文档限制 1MB，超限时保留本地缓存并跳过超大云端文档写入
+                                if (record.audioBase64.length < 950000) {
+                                    try {
+                                        await setDoc(
+                                            doc(db, "artifacts", subjectDef.appId, "public", "data", "sat_question_audio", qId),
+                                            record
+                                        );
+                                        await setDoc(
+                                            doc(db, "artifacts", subjectDef.appId, "public", "data", "sat_questions", qId),
+                                            { hasAudio: true },
+                                            { merge: true }
+                                        );
+                                    } catch (cloudErr) {
+                                        console.warn(`[${subjectDef.key}] Cloud audio save failed (local cache still ready):`, cloudErr);
+                                    }
+                                } else {
+                                    console.warn(`[${subjectDef.key}] Synthesized audio exceeds Firestore 1MB limit (${record.audioBase64.length} chars); kept in local cache.`);
+                                }
+                            }
+
+                            return cachedResult;
                         }
+                    } else {
+                        console.warn(`[${subjectDef.key}] Google Cloud TTS API key not found in cloud or localStorage; dispatching backend task.`);
                     }
 
                     // 3. 若前台暂无 TTS 密钥或直连失败，向云端任务队列派发请求由后台接力生成
@@ -2550,7 +2652,7 @@
                 }
                 // If mock question has no audio yet, synthesize directly if TTS key is synced OR dispatch mock_audio_tasks
                 if (!stored && isMock && rawText && rawText.trim()) {
-                    const ttsCfg = resolveEffectiveTtsConfig(subjectDef);
+                    const ttsCfg = await resolveEffectiveTtsConfigAsync(subjectDef);
                     if (ttsCfg && ttsCfg.apiKey) {
                         try {
                             const synth = await synthesizeEnglishAudioBase64(rawText, ttsCfg);
@@ -4314,7 +4416,8 @@
                     ...raw,
                     questionType: inferredType,
                     groupNumber: inferredGroup,
-                    answerType: inferredAnswerType
+                    answerType: inferredAnswerType,
+                    difficulty: normalizeDifficulty(raw?.difficulty || match?.difficulty, "medium")
                 };
 
                 if (inferredAnswerType === "fill_in") {
@@ -5257,6 +5360,9 @@
                         this.state.isAnswered = false;
                         this.q(".teacher-message").textContent =
                             `Welcome back! Resuming "${setObj.name}" (${summary.completedCount}/${summary.totalCount} completed).`;
+                        if (this.state.attemptNumber === 2) {
+                            this.triggerFirstWrongAudioGeneration(q);
+                        }
                         this.renderWorkspace();
                         this.renderCurrentQuestion(saved.currentFillInDraft || "");
                         return;
@@ -5364,10 +5470,21 @@
                     chosen = candidates[Math.floor(Math.random() * candidates.length)];
                     tutorPrompt = `Question ${summary.completedCount + 1} of ${summary.totalCount} (${this.getTypeMeta(chosen.questionType).name} · ${chosen.category}).`;
                 } else {
-                    const byDiff = candidates.filter((q) => q.difficulty === this.state.targetDifficulty);
-                    const finalPool = byDiff.length > 0 ? byDiff : candidates;
+                    const targetIdx = Math.max(0, DIFFICULTY_LEVEL_ORDER.indexOf(this.state.targetDifficulty));
+                    let finalPool = candidates.filter((q) => normalizeDifficulty(q.difficulty, "medium") === this.state.targetDifficulty);
+                    if (finalPool.length === 0) {
+                        for (let dist = 1; dist < DIFFICULTY_LEVEL_ORDER.length; dist++) {
+                            const nearSet = new Set([DIFFICULTY_LEVEL_ORDER[targetIdx - dist], DIFFICULTY_LEVEL_ORDER[targetIdx + dist]].filter(Boolean));
+                            const nearPool = candidates.filter((q) => nearSet.has(normalizeDifficulty(q.difficulty, "medium")));
+                            if (nearPool.length > 0) {
+                                finalPool = nearPool;
+                                break;
+                            }
+                        }
+                    }
+                    if (finalPool.length === 0) finalPool = candidates;
                     chosen = finalPool[Math.floor(Math.random() * finalPool.length)];
-                    const diffLabel = (DIFFICULTY_META[chosen.difficulty] || DIFFICULTY_META.medium).label;
+                    const diffLabel = (DIFFICULTY_META[normalizeDifficulty(chosen.difficulty, "medium")] || DIFFICULTY_META.medium).label;
                     tutorPrompt = `Matched at ${diffLabel} difficulty (${this.getTypeMeta(chosen.questionType).name} · ${chosen.category}).`;
                 }
 
@@ -5739,13 +5856,18 @@
                     this.state.streak++;
                     const threshold = Number(this.state.config.autoAdvanceThreshold) || 2;
                     if (this.state.streak >= threshold) {
-                        if (this.state.targetDifficulty === "easy") this.state.targetDifficulty = "medium";
-                        else if (this.state.targetDifficulty === "medium") this.state.targetDifficulty = "hard";
+                        const curDiffIdx = DIFFICULTY_LEVEL_ORDER.indexOf(this.state.targetDifficulty);
+                        if (curDiffIdx >= 0 && curDiffIdx < DIFFICULTY_LEVEL_ORDER.length - 1) {
+                            this.state.targetDifficulty = DIFFICULTY_LEVEL_ORDER[curDiffIdx + 1];
+                            this.state.streak = 0;
+                        }
                     }
                 } else {
                     this.state.streak = 0;
-                    if (this.state.targetDifficulty === "hard") this.state.targetDifficulty = "medium";
-                    else if (this.state.targetDifficulty === "medium") this.state.targetDifficulty = "easy";
+                    const curDiffIdx = DIFFICULTY_LEVEL_ORDER.indexOf(this.state.targetDifficulty);
+                    if (curDiffIdx > 0) {
+                        this.state.targetDifficulty = DIFFICULTY_LEVEL_ORDER[curDiffIdx - 1];
+                    }
                 }
 
                 this.updateScopeAndStrategyUI();
@@ -5804,7 +5926,7 @@
                     questionType: q.questionType || this.def.defaultTypeId,
                     answerType: ansType,
                     category: q.category || "General",
-                    difficulty: q.difficulty || "medium",
+                    difficulty: normalizeDifficulty(q.difficulty, "medium"),
                     isCorrect: Boolean(countedAsCorrect),
                     attemptsUsed: this.state.attemptNumber,
                     timestamp: Date.now()
@@ -5940,7 +6062,7 @@
                         title: q?.title || att?.questionTitle || `Question ${idx + 1}`,
                         questionType: q?.questionType || att?.questionType || this.def.defaultTypeId,
                         category: q?.category || att?.category || "General",
-                        difficulty: q?.difficulty || att?.difficulty || "medium",
+                        difficulty: normalizeDifficulty(q?.difficulty || att?.difficulty, "medium"),
                         answerType: ansType,
                         selectedIndex,
                         selectedIndices,
@@ -6683,7 +6805,7 @@
                         title: q.title || `Question ${idx + 1}`,
                         questionType: q.questionType || this.def.defaultTypeId,
                         category: q.category || "General",
-                        difficulty: q.difficulty || "medium",
+                        difficulty: normalizeDifficulty(q.difficulty, "medium"),
                         answerType: ansType,
                         selectedIndex: ansType === "mcq" ? ans.selectedIndex : null,
                         submittedAnswer: ansType === "fill_in" ? String(ans.fillInText || "").trim() : "",
