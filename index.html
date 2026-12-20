@@ -741,16 +741,6 @@
             </div>
         </div>
 
-        <!-- Open Practice Sets Lobby -->
-        <div class="sets-lobby-section bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4 fade-in">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <h3 class="text-lg sm:text-xl font-bold text-slate-900">📚 Open Practice Sets</h3>
-                <span class="lobby-sets-count px-3 py-1 rounded-full text-xs sm:text-sm font-bold border">
-                    0 Open Sets
-                </span>
-            </div>
-            <div class="open-sets-list space-y-3"></div>
-        </div>
 
         <!-- =============================================================== -->
         <!-- BLUEBOOK PRACTICE QUESTION WORKSPACE (TWO-COLUMN SPLIT + TOOLS) -->
@@ -1005,25 +995,42 @@
             </div>
         </div>
 
-        <!-- Completion Card -->
-        <div class="daily-complete-card hidden bg-white rounded-2xl border border-emerald-200 p-7 sm:p-8 text-center shadow-sm space-y-4 fade-in">
-            <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-3xl">
-                🎉
-            </div>
-            <div class="space-y-1.5">
-                <h3 class="text-lg sm:text-xl font-bold text-slate-900">All Assigned Practice Complete!</h3>
-                <p class="daily-complete-message text-sm sm:text-base text-slate-600 leading-relaxed"></p>
-            </div>
-            <div class="daily-complete-summary inline-flex px-4 py-1.5 rounded-full text-sm font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"></div>
-        </div>
+        <!-- Side-by-Side Lobby Grid: Open Practice Sets (Left) & Completed Practice Sets (Right) -->
+        <div class="sets-overview-grid grid grid-cols-1 md:grid-cols-2 gap-4 items-start fade-in">
+            <!-- Left Column: Open Practice Sets OR All Complete Card -->
+            <div class="sets-overview-left min-w-0 space-y-3">
+                <!-- Open Practice Sets Lobby -->
+                <div class="sets-lobby-section bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-3 fade-in">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">📚 Open Practice Sets</h3>
+                        <span class="lobby-sets-count px-2.5 py-0.5 rounded-full text-xs font-bold border">
+                            0 Open Sets
+                        </span>
+                    </div>
+                    <div class="open-sets-list space-y-2 max-h-[640px] overflow-y-auto pr-1"></div>
+                </div>
 
-        <!-- Completed Practice Sets History -->
-        <div class="completed-sets-section bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <h3 class="text-base sm:text-lg font-bold text-slate-900">📋 Completed Practice Sets</h3>
-                <span class="set-accuracy-count px-3 py-0.5 rounded-full text-xs sm:text-sm font-semibold bg-slate-100 text-slate-600">0 completed</span>
+                <!-- Completion Card -->
+                <div class="daily-complete-card hidden bg-white rounded-2xl border border-emerald-200 p-6 sm:p-7 text-center shadow-sm space-y-3.5 fade-in">
+                    <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-2xl">
+                        🎉
+                    </div>
+                    <div class="space-y-1">
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">All Assigned Practice Complete!</h3>
+                        <p class="daily-complete-message text-xs sm:text-sm text-slate-600 leading-relaxed"></p>
+                    </div>
+                    <div class="daily-complete-summary inline-flex px-3.5 py-1 rounded-full text-xs sm:text-sm font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"></div>
+                </div>
             </div>
-            <div class="set-accuracy-list space-y-3 max-h-[420px] overflow-y-auto pr-1"></div>
+
+            <!-- Right Column: Completed Practice Sets History -->
+            <div class="completed-sets-section min-w-0 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <h3 class="text-base sm:text-lg font-bold text-slate-900">📋 Completed Practice Sets</h3>
+                    <span class="set-accuracy-count px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">0 completed</span>
+                </div>
+                <div class="set-accuracy-list space-y-2 max-h-[640px] overflow-y-auto pr-1"></div>
+            </div>
         </div>
     </template>
 
@@ -4936,18 +4943,26 @@
                 const hallEl = this.q(".mock-exam-hall-card");
                 const resultEl = this.q(".mock-exam-result-card");
                 const reviewEl = this.q(".summary-review-question-card");
+                const overviewGrid = this.q(".sets-overview-grid");
+                const overviewLeft = this.q(".sets-overview-left");
                 const lobbyEl = this.q(".sets-lobby-section");
                 const questionCard = this.q(".question-card");
                 const completeCard = this.q(".daily-complete-card");
                 const completedSetsSec = this.q(".completed-sets-section");
 
                 const isMockMode = Boolean(this.state.activeMockSession);
+                const isResultSummaryOnly = Boolean(this.state.activeMockResultView && !this.state.activeReviewState && !isMockMode);
                 const isImmersiveBluebook = Boolean(
                     isMockMode
                     || (this.state.activeMockResultView && this.state.activeReviewState)
                     || this.state.activeSetId
                 );
+                overviewGrid?.classList.toggle("hidden", isImmersiveBluebook);
+                overviewLeft?.classList.toggle("hidden", isImmersiveBluebook || isResultSummaryOnly);
                 completedSetsSec?.classList.toggle("hidden", isImmersiveBluebook);
+                if (overviewGrid) {
+                    overviewGrid.classList.toggle("md:grid-cols-2", !isResultSummaryOnly);
+                }
 
                 const portalHeader = document.getElementById("portal-top-header");
                 const switcherNav = document.getElementById("module-switcher-nav");
@@ -5071,31 +5086,31 @@
                     const limitMin = normalizeTimeLimitMinutes(setObj.timeLimitMinutes) || (isMockSet ? (this.def.key === "math" ? 35 : 32) : null);
                     const modLabel = String(setObj.module || "").toLowerCase().includes("2") ? "Module 2" : "Module 1";
                     const mockBadgeHtml = isMockSet
-                        ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 flex-shrink-0">🏆 Mock · ${modLabel}</span>`
+                        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex-shrink-0">🏆 Mock · ${modLabel}</span>`
                         : "";
                     const timeBadgeHtml = limitMin
-                        ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 flex-shrink-0">⏱️ ${limitMin} min</span>`
-                        : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 flex-shrink-0">Untimed</span>`;
+                        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex-shrink-0">⏱️ ${limitMin}m</span>`
+                        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 flex-shrink-0">Untimed</span>`;
                     const progressBadgeHtml = isMockSet
                         ? ""
-                        : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold flex-shrink-0 ${
+                        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold flex-shrink-0 ${
                             summary.hasSavedProgress
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-emerald-100 text-emerald-700"
                         }">${summary.hasSavedProgress ? "In Progress" : "New"}</span>`;
 
                     const card = document.createElement("div");
-                    card.className = `rounded-2xl border ${isMockSet ? "border-amber-300/90 bg-amber-50/35 hover:border-amber-400" : `border-slate-200 ${th.setCardHover} bg-slate-50/70`} p-4 sm:p-5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4`;
+                    card.className = `rounded-xl border ${isMockSet ? "border-amber-300/90 bg-amber-50/35 hover:border-amber-400" : `border-slate-200 ${th.setCardHover} bg-slate-50/70`} px-3.5 py-2.5 transition-all flex items-center justify-between gap-3`;
                     card.innerHTML = `
-                        <div class="min-w-0 flex-1 space-y-2">
-                            <div class="flex flex-wrap items-center gap-2">
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
                                 ${mockBadgeHtml}
-                                <h4 class="text-base sm:text-[17px] font-bold text-slate-900 truncate set-title"></h4>
+                                <h4 class="text-sm font-bold text-slate-900 truncate set-title"></h4>
                                 ${timeBadgeHtml}
                                 ${progressBadgeHtml}
-                                ${setObj.serialNumber ? `<span class="font-mono text-xs text-slate-400 flex-shrink-0">${escapeHtml(setObj.serialNumber)}</span>` : ""}
+                                ${setObj.serialNumber ? `<span class="font-mono text-[11px] text-slate-400 flex-shrink-0">${escapeHtml(setObj.serialNumber)}</span>` : ""}
                             </div>
-                            <div class="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm text-slate-600">
+                            <div class="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                                 ${isMockSet
                                     ? `<span><strong class="text-slate-900">${summary.totalCount}</strong> questions</span>`
                                     : `<span>Done <strong class="text-slate-900">${summary.completedCount}/${summary.totalCount}</strong></span>
@@ -5104,12 +5119,12 @@
                                        <span><strong class="${th.progressText}">${summary.remainingIds.length}</strong> remaining</span>`}
                                 ${createdStr ? `<span>· ${createdStr}</span>` : ""}
                             </div>
-                            ${isMockSet ? "" : `<div class="w-full max-w-md h-2 bg-slate-200/80 rounded-full overflow-hidden">
+                            ${isMockSet ? "" : `<div class="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
                                 <div class="h-full ${th.progressBar} rounded-full transition-all duration-300" style="width: ${pct}%"></div>
                             </div>`}
                         </div>
-                        <button type="button" class="btn-enter-set px-5 py-2.5 rounded-xl text-sm font-bold text-white ${isMockSet ? "bg-amber-600 hover:bg-amber-700" : th.primaryBtn} shadow-sm transition-colors cursor-pointer flex-shrink-0">
-                            ${isMockSet ? `Start Mock (${limitMin} min)` : (limitMin ? `Start (${limitMin} min)` : (summary.hasSavedProgress ? "Resume" : "Start"))}
+                        <button type="button" class="btn-enter-set px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-white ${isMockSet ? "bg-amber-600 hover:bg-amber-700" : th.primaryBtn} shadow-xs transition-colors cursor-pointer flex-shrink-0 whitespace-nowrap">
+                            ${isMockSet ? `Start Mock (${limitMin}m)` : (limitMin ? `Start (${limitMin}m)` : (summary.hasSavedProgress ? "Resume" : "Start"))}
                         </button>
                     `;
                     card.querySelector(".set-title").textContent = setObj.name || `${this.def.title} Set`;
@@ -6240,7 +6255,7 @@
                 setAccCountEl.textContent = `${completedEntries.length} completed`;
 
                 if (completedEntries.length === 0) {
-                    setAccEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-5">No completed ${this.def.shortTitle} practice sets yet. Finish a set above to view its full summary here.</p>`;
+                    setAccEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-5">No completed ${this.def.shortTitle} practice sets yet. Finish an open set to view its full summary here.</p>`;
                     scheduleLandingBadgesUpdate();
                     return;
                 }
@@ -6278,32 +6293,32 @@
 
                     const item = document.createElement("button");
                     item.type = "button";
-                    item.className = `w-full text-left rounded-xl border p-4 space-y-2.5 transition-all cursor-pointer ${
+                    item.className = `w-full text-left rounded-xl border px-3.5 py-2.5 space-y-1.5 transition-all cursor-pointer ${
                         isCurrentlyViewing
                             ? "bg-indigo-50/70 border-indigo-400 ring-2 ring-indigo-100"
                             : "bg-slate-50/80 border-slate-200/90 hover:border-indigo-300 hover:bg-white"
                     }`;
                     item.innerHTML = `
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="flex flex-wrap items-center gap-2 min-w-0">
-                                ${entry.isMock ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 flex-shrink-0">🏆 Mock</span>` : ""}
-                                <span class="text-sm sm:text-base font-bold text-slate-900 truncate set-acc-name"></span>
-                                ${entry.serialNumber && entry.serialNumber !== "--" ? `<span class="font-mono text-xs text-slate-400 flex-shrink-0">${escapeHtml(entry.serialNumber)}</span>` : ""}
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                                ${entry.isMock ? `<span class="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 flex-shrink-0">🏆 Mock</span>` : ""}
+                                <span class="text-sm font-bold text-slate-900 truncate set-acc-name"></span>
+                                ${entry.serialNumber && entry.serialNumber !== "--" ? `<span class="font-mono text-[11px] text-slate-400 flex-shrink-0">${escapeHtml(entry.serialNumber)}</span>` : ""}
                             </div>
-                            <div class="flex items-center gap-2.5 flex-shrink-0">
+                            <div class="flex items-center gap-2 flex-shrink-0">
                                 ${timePill}
-                                <span class="text-base font-bold text-slate-400">→</span>
+                                <span class="text-sm font-bold text-slate-400">→</span>
                             </div>
                         </div>
-                        <div class="flex flex-wrap items-center justify-between text-xs sm:text-sm gap-2">
+                        <div class="flex flex-wrap items-center justify-between text-xs gap-1.5">
                             <span class="text-slate-600">
-                                ${entry.totalCount} questions · ✅ ${entry.correctCount} · ❌ ${entry.wrongCount}${dateStr ? ` · ${escapeHtml(dateStr)}` : ""}
+                                ${entry.totalCount} Qs · ✅ ${entry.correctCount} · ❌ ${entry.wrongCount}${dateStr ? ` · ${escapeHtml(dateStr)}` : ""}
                             </span>
                             <span class="font-bold ${accTextColor}">
                                 ${acc !== null ? `${acc}% (${entry.correctCount}/${entry.totalCount})` : "--%"}
                             </span>
                         </div>
-                        <div class="w-full h-2 bg-slate-200/80 rounded-full overflow-hidden">
+                        <div class="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
                             <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width: ${acc !== null ? Math.max(acc, 6) : 0}%"></div>
                         </div>
                     `;
